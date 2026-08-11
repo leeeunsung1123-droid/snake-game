@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Snake — Neon Garden</title>
+  <style>
+    :root { color-scheme: dark; --ink:#eafff6; --muted:#9abbb1; --green:#61f0a9; --lime:#c8ff71; --panel:rgba(13,32,29,.76); --line:rgba(160,255,210,.18); }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; overflow-x:hidden; font-family:ui-rounded, "Segoe UI", system-ui, sans-serif; color:var(--ink); background:radial-gradient(circle at 20% 15%,#1b4c42 0,transparent 27rem),radial-gradient(circle at 85% 83%,#323d1d 0,transparent 27rem),#06120f; }
+    .shell { width:min(94vw, 720px); padding:clamp(20px,5vw,40px) 0; }
+    header { display:flex; align-items:end; justify-content:space-between; gap:16px; margin-bottom:18px; }
+    h1 { margin:0; font-size:clamp(30px,7vw,52px); letter-spacing:-.08em; line-height:.9; }
+    h1 span { color:var(--lime); }
+    .subtitle { margin:9px 0 0; color:var(--muted); font-size:14px; }
+    .score { text-align:right; min-width:120px; }
+    .score small { display:block; color:var(--muted); letter-spacing:.12em; font-size:10px; font-weight:700; }
+    .score strong { font-size:30px; color:var(--lime); font-variant-numeric:tabular-nums; }
+    .game { position:relative; padding:12px; border:1px solid var(--line); border-radius:24px; background:var(--panel); box-shadow:0 24px 70px rgba(0,0,0,.35), inset 0 1px rgba(255,255,255,.04); backdrop-filter:blur(18px); }
+    canvas { display:block; width:100%; aspect-ratio:1; border-radius:16px; background:#081b16; touch-action:none; }
+    .overlay { position:absolute; inset:12px; display:grid; place-items:center; padding:24px; border-radius:16px; text-align:center; background:rgba(4,15,12,.54); }
+    .overlay[hidden] { display:none; }
+    .overlay h2 { margin:0 0 8px; font-size:clamp(26px,5vw,40px); letter-spacing:-.05em; }
+    .overlay p { margin:0 0 18px; color:#c7ded6; font-size:14px; }
+    button { border:0; border-radius:12px; padding:12px 18px; font:inherit; font-weight:800; cursor:pointer; background:var(--lime); color:#102218; box-shadow:0 5px 0 #82b34b; transition:transform .15s,box-shadow .15s; }
+    button:hover { transform:translateY(-2px); box-shadow:0 7px 0 #82b34b; } button:active { transform:translateY(3px); box-shadow:0 2px 0 #82b34b; }
+    .bottom { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:16px 4px 0; color:var(--muted); font-size:12px; }
+    .best { font-weight:700; } .best b { color:var(--green); }
+    .controls { display:none; grid-template-columns:repeat(3,56px); justify-content:center; gap:6px; margin:20px auto 0; }
+    .controls button { width:56px; height:48px; padding:0; font-size:20px; background:#19382e; color:var(--ink); box-shadow:none; }
+    .controls .up { grid-column:2; } .controls .left { grid-column:1; grid-row:2; } .controls .down { grid-column:2; grid-row:2; } .controls .right { grid-column:3; grid-row:2; }
+    @media (pointer:coarse), (max-width:600px) { .controls { display:grid; } .bottom { justify-content:center; } .hint { display:none; } }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div><h1>SNAKE<span>.</span></h1><p class="subtitle">빛나는 정원을 누비는 작은 뱀</p></div>
+      <div class="score"><small>SCORE</small><strong id="score">000</strong></div>
+    </header>
+    <section class="game" aria-label="스네이크 게임">
+      <canvas id="board" width="600" height="600" aria-label="방향키로 조작하는 스네이크 게임"></canvas>
+      <div class="overlay" id="overlay">
+        <div><h2 id="message">준비됐나요?</h2><p id="detail">방향키 또는 화면 버튼으로 뱀을 움직이세요.</p><button id="start">게임 시작</button></div>
+      </div>
+    </section>
+    <div class="bottom"><span class="hint">방향키 · WASD로 조작</span><span class="best">최고 점수 <b id="best">0</b></span></div>
+    <nav class="controls" aria-label="방향 조작"><button class="up" data-dir="up" aria-label="위">↑</button><button class="left" data-dir="left" aria-label="왼쪽">←</button><button class="down" data-dir="down" aria-label="아래">↓</button><button class="right" data-dir="right" aria-label="오른쪽">→</button></nav>
+  </main>
+  <script>
+    const canvas = document.querySelector('#board'), ctx = canvas.getContext('2d');
+    const scoreEl = document.querySelector('#score'), bestEl = document.querySelector('#best'), overlay = document.querySelector('#overlay'), message = document.querySelector('#message'), detail = document.querySelector('#detail'), start = document.querySelector('#start');
+    const cells = 20, size = canvas.width / cells;
+    let snake, food, direction, queued, score, timer, running = false, best = +localStorage.getItem('snakeBest') || 0;
+    bestEl.textContent = best;
+    function reset() { snake=[{x:10,y:10},{x:9,y:10},{x:8,y:10}]; direction={x:1,y:0}; queued=direction; score=0; food=spawnFood(); scoreEl.textContent='000'; draw(); }
+    function spawnFood() { let p; do { p={x:Math.floor(Math.random()*cells),y:Math.floor(Math.random()*cells)}; } while(snake.some(s=>s.x===p.x&&s.y===p.y)); return p; }
+    function draw() {
+      ctx.clearRect(0,0,600,600); ctx.fillStyle='#081b16'; ctx.fillRect(0,0,600,600);
+      ctx.strokeStyle='rgba(120,255,185,.07)'; ctx.lineWidth=1; for(let i=1;i<cells;i++){ctx.beginPath();ctx.moveTo(i*size,0);ctx.lineTo(i*size,600);ctx.moveTo(0,i*size);ctx.lineTo(600,i*size);ctx.stroke();}
+      const fx=(food.x+.5)*size, fy=(food.y+.5)*size; const glow=ctx.createRadialGradient(fx,fy,2,fx,fy,28); glow.addColorStop(0,'rgba(200,255,113,.9)'); glow.addColorStop(1,'rgba(200,255,113,0)'); ctx.fillStyle=glow; ctx.fillRect(fx-28,fy-28,56,56); ctx.fillStyle='#d9ff8c'; ctx.beginPath();ctx.arc(fx,fy,8,0,Math.PI*2);ctx.fill();
+      snake.forEach((part,i)=>{ const pad=i===0?2:4; ctx.fillStyle=i===0?'#d7ff8a':'#55d99a'; ctx.shadowColor='#5cf1a6';ctx.shadowBlur=i===0?15:5; ctx.beginPath();ctx.roundRect(part.x*size+pad,part.y*size+pad,size-pad*2,size-pad*2,7);ctx.fill(); }); ctx.shadowBlur=0;
+      const head=snake[0]; ctx.fillStyle='#163b2b'; const ex=head.x*size+size*.68, ey=head.y*size+size*.34; ctx.beginPath();ctx.arc(ex,ey,2.2,0,7);ctx.fill();
+    }
+    function step() { direction=queued; const head={x:snake[0].x+direction.x,y:snake[0].y+direction.y}; const hit=head.x<0||head.y<0||head.x>=cells||head.y>=cells||snake.some(s=>s.x===head.x&&s.y===head.y); if(hit) return end(); snake.unshift(head); if(head.x===food.x&&head.y===food.y){score+=10;scoreEl.textContent=String(score).padStart(3,'0');food=spawnFood(); clearInterval(timer);timer=setInterval(step,Math.max(65,135-score*1.3));}else snake.pop(); draw(); }
+    function setDirection(name) { const dirs={up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}}; const next=dirs[name]; if(next && !(next.x===-direction.x&&next.y===-direction.y)) queued=next; }
+    function begin() { reset(); running=true; overlay.hidden=true; clearInterval(timer); timer=setInterval(step,135); }
+    function end() { clearInterval(timer); running=false; if(score>best){best=score;localStorage.setItem('snakeBest',best);bestEl.textContent=best;} message.textContent='게임 종료'; detail.textContent=`점수 ${score}점 · 다시 한번 도전해 볼까요?`; start.textContent='다시 시작'; overlay.hidden=false; }
+    document.addEventListener('keydown',e=>{const map={ArrowUp:'up',w:'up',W:'up',ArrowDown:'down',s:'down',S:'down',ArrowLeft:'left',a:'left',A:'left',ArrowRight:'right',d:'right',D:'right'};if(map[e.key]){e.preventDefault();if(!running)begin();setDirection(map[e.key]);}});
+    document.querySelectorAll('[data-dir]').forEach(b=>b.addEventListener('click',()=>{if(!running)begin();setDirection(b.dataset.dir)})); start.addEventListener('click',begin); reset();
+  </script>
+</body>
+</html>
